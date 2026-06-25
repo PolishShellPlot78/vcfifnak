@@ -1,0 +1,98 @@
+# ============================================================
+# 通用 AI 网关 MCP —— 主配置文件
+# 设计原则：新增模型 = 在 providers 下加一段配置，无需改代码。
+# 所有 ${XXX} 会在加载时从环境变量 / .env 读取（密钥绝不写死在这里）。
+# ============================================================
+
+# ---------- Provider 定义 ----------
+# type=openai_compatible 的 Provider 共用同一个通用实现，
+# 只靠 base_url / api_key / model 区分，可任意自定义新增。
+providers:
+  deepseek:
+    type: openai_compatible
+    base_url: https://api.deepseek.com/v1
+    api_key: ${DEEPSEEK_API_KEY}
+    model: deepseek-chat
+    timeout: 60
+    tags: [code, reasoning, cheap]
+
+  gemini:
+    type: openai_compatible
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key: ${GEMINI_API_KEY}
+    model: gemini-2.0-flash
+    timeout: 60
+    tags: [search, long_context, free]
+
+  groq:
+    type: openai_compatible
+    base_url: https://api.groq.com/openai/v1
+    api_key: ${GROQ_API_KEY}
+    model: llama-3.3-70b-versatile
+    timeout: 60
+    tags: [fast, free]
+
+  qwen:
+    type: openai_compatible
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    api_key: ${DASHSCOPE_API_KEY}
+    model: qwen-plus
+    timeout: 60
+    tags: [chinese, code, free]
+
+  # ---------- 自定义示例：任何 OpenAI 兼容服务都能这样接入 ----------
+  # my_custom:
+  #   type: openai_compatible
+  #   base_url: https://你的服务地址/v1
+  #   api_key: ${MY_CUSTOM_API_KEY}
+  #   model: 任意模型名
+  #   temperature: 0.7
+  #   timeout: 60
+  #   tags: [custom]
+
+  # ---------- 本地模型示例（Ollama，完全免费）----------
+  # local:
+  #   type: openai_compatible
+  #   base_url: http://localhost:11434/v1
+  #   api_key: ollama          # 本地服务通常不校验，占位即可
+  #   model: qwen2.5:7b
+  #   tags: [local, free, offline]
+
+# ---------- 路由配置 ----------
+# V1 采用「显式路由 + 规则兜底」：客户端可直接指定 provider；
+# 未指定时按 default 走；指定的 provider 不可用时按 fallback 依次切换。
+router:
+  default: deepseek
+  fallback: [gemini, groq, qwen]
+
+# ---------- 返回值长度控制（省词元核心）----------
+# 网关返回值会被塞回编程平台 AI 的上下文，要按词元计费，因此默认精简。
+response:
+  concise: true              # 精简模式，去除冗余客套
+  max_tokens: 1024           # 单次回复词元上限
+  include_raw: false         # 默认不返回各模型原始全文，只在日志里保留
+
+# ---------- 缓存 ----------
+# 缓存键 = hash(provider + model + 关键参数 + prompt)，避免不同模型串味。
+cache:
+  enabled: true
+  backend: sqlite
+  path: cache.sqlite
+  ttl_seconds: 86400         # 1 天
+  cache_random: false        # temperature>0 的随机请求默认不缓存
+
+# ---------- 并发 ----------
+concurrency:
+  default_mode: parallel     # sequential | parallel | race
+  max_parallel: 5
+
+# ---------- 结果聚合（ask_all / compare_answers）----------
+aggregator:
+  # concat=简单拼接；summarize=用便宜模型二次总结成短结论（更省下游词元）
+  mode: summarize
+  summarizer: deepseek       # 用哪个 provider 做融合总结
+
+# ---------- 日志 ----------
+logging:
+  level: INFO                # DEBUG | INFO | WARNING | ERROR
+  dir: logs
